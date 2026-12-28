@@ -1,0 +1,44 @@
+# Local configuration and credentials
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+id_rsa*
+id_ed25519*
+*.jwk
+.ssh/
+.aws/
+.npmrc
+.netrc
+.git-credentials
+credentials*
+secrets*
+keys/
+*.local.*
+*.local
+.local/
+
+# Terminal captures, exports and logs
+*.har
+*.log
+*.jsonl
+*.ndjson
+*.csv
+captures/
+recordings/
+logs/
+
+# Dependencies, test output and machine-specific files
+node_modules/
+coverage/
+.DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/
+.codex/
+.agents/

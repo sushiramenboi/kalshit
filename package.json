@@ -1,0 +1,13 @@
+{
+  "name": "kalshit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Terminal BTC/USD monitor with Coinbase trades, Kalshi targets and one-minute market structure",
+  "type": "module",
+  "bin": { "btc": "./btc" },
+  "scripts": {
+    "start": "node btc",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22.15" }
+}

@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+import { parseArgs } from 'node:util'
+import { Worker } from 'node:worker_threads'
+import pkg from './package.json' with { type: 'json' }
+import { watch } from './src/feed.js'
+import { dashboard, formatLine } from './src/display.js'
+import { marketDashboard } from './src/price-chart.js'
+import { ranges } from './src/kalshi.js'
+
+const help = `btc v${pkg.version} — Watch live Bitcoin trades in USD on Coinbase
+
+Usage
+  ./btc                        Live tick chart. Press Ctrl+C to stop.
+  ./btc --kalshi               Kalshi target with Coinbase spot prices.
+  ./btc --kalshi --structure   Add live and confirmed one-minute breaks.
+  ./btc --kalshi --range 15m   Show the last 15 minutes.
+  ./btc --compact              Use a single-row chart.
+  ./btc --changes-only         Print each price change as it happens.
+  ./btc --json -n 100          Capture the next 100 trades as JSON Lines.
+
+Options
+      --kalshi          Follow the current Kalshi BTC 15-minute market.
+      --brti            Use authenticated CF Benchmarks prices with --kalshi.
+      --structure       Coinbase breaks and order blocks (15m view, O cycles zones).
+      --range WINDOW    Chart window for --kalshi (live, 5m, 15m, 1h).
+      --compact         Use a smaller dashboard with a sparkline.
+  -s, --stream          Print one line per trade (automatic when piped).
+  -c, --changes-only    Print only trades that changed the price.
+  -j, --json            Print one JSON object per line.
+  -n, --count N         Print N matching lines and exit.
+  -v, --version         Show the installed version.
+  -h, --help            Show this help.
+
+The delay estimate compares the Coinbase timestamp to this computer's clock.
+The initial snapshot is excluded from the stream and trade count.`
+
+let args
+try {
+  args = parseArgs({ options: {
+    help: { type: 'boolean', short: 'h' },
+    version: { type: 'boolean', short: 'v' },
+    kalshi: { type: 'boolean' },
+    brti: { type: 'boolean' },
+    structure: { type: 'boolean' },
+    range: { type: 'string' },
+    compact: { type: 'boolean' },
+    stream: { type: 'boolean', short: 's' },
+    'changes-only': { type: 'boolean', short: 'c' },
+    json: { type: 'boolean', short: 'j' },
+    count: { type: 'string', short: 'n' },
+  } }).values
+  if (args.range && !args.kalshi) throw new Error('--range needs --kalshi')
+  if (args.structure && !args.kalshi) throw new Error('--structure needs --kalshi')
+  if (args.structure && args.brti) {
+    throw new Error('--structure needs Coinbase trade volume and cannot be combined with --brti')
+  }
+  if (args.brti && !args.kalshi) throw new Error('--brti needs --kalshi')
+  if (args.brti && (!process.env.KALSHI_API_KEY_ID || !process.env.KALSHI_PRIVATE_KEY_PATH)) {
+    throw new Error('Set KALSHI_API_KEY_ID and KALSHI_PRIVATE_KEY_PATH locally for --brti')
+  }
+  args.range = (args.range ?? (args.structure ? '15m' : 'live')).toLowerCase()
+  if (!Object.hasOwn(ranges, args.range)) throw new Error('Choose live, 5m, 15m or 1h for --range')
+  if (args.kalshi && (args.stream || args.json || args.compact || args.count || args['changes-only'])) {
+    throw new Error('--kalshi is a separate interactive dashboard')
+  }
+  if (args.count !== undefined && (!/^[1-9]\d*$/.test(args.count) ||
+      !Number.isSafeInteger(Number(args.count)))) {
+    throw new Error('--count requires a positive integer')
+  }
+} catch (error) {
+  console.error('btc: ' + error.message + '\nRun ./btc --help for usage.')
+  process.exit(2)
+}
+
+if (args.help || args.version) {
+  console.log(args.help ? help : 'btc v' + pkg.version)
+  process.exit(0)
+}
+if (typeof WebSocket === 'undefined') {
+  console.error('btc requires Node.js 22.15 or newer.')
+  process.exit(1)
+}
+
+const out = process.stdout
+const changesOnly = args['changes-only']
+const interactive = out.isTTY && process.env.TERM !== 'dumb' && out.columns >= 60 &&
+  out.rows >= 13 && !args.stream && !args.json && !args.count && !changesOnly
+if (args.kalshi && (!interactive || out.rows < 18)) {
+  console.error('btc: --kalshi requires an interactive terminal at least 60 columns × 18 rows.')
+  process.exit(2)
+}
+const screen = args.kalshi
+  ? marketDashboard(out, args, process.stdin, () => stop())
+  : interactive ? dashboard(out, args) : null
+let remaining = Number(args.count ?? Infinity)
+let closed = false
+
+function closeScreen() {
+  if (closed) return
+  closed = true
+  process.off('exit', closeScreen)
+  screen?.close()
+}
+
+function fail(message) {
+  closeScreen()
+  console.error('btc: ' + message)
+  process.exitCode = 1
+}
+
+// Keep WebSocket receipt and timestamping independent of terminal writes.
+function watchDashboard(handlers) {
+  const worker = new Worker(new URL('./src/dashboard-feed.js', import.meta.url), {
+    workerData: { brti: args.brti },
+  })
+  worker.on('message', ([name, value]) => {
+    if (!closed) handlers[name](value)
+  })
+  worker.on('error', error => fail(error.message))
+  worker.once('exit', closeScreen)
+  return () => {
+    closeScreen()
+    worker.postMessage('stop')
+    // A stalled socket close must not leave the terminal waiting.
+    worker.unref()
+  }
+}
+
+const listen = screen ? watchDashboard : watch
+const stop = listen({
+  trade(tick) {
+    if (screen) return screen.trade(tick)
+    if (tick.gap) console.error(`btc: skipped ${tick.gap} trade IDs before ${tick.id}`)
+    if (tick.snapshot || (changesOnly && !tick.change)) return
+    out.write(formatLine(tick, args.json) + '\n')
+    if (--remaining === 0) stop()
+  },
+  heartbeat(now) { screen?.heartbeat(now) },
+  status(reason) {
+    if (screen) screen.status(reason)
+    else console.error('btc: ' + reason)
+  },
+  fatal: fail,
+})
+
+process.on('exit', closeScreen)
+process.on('SIGINT', stop)
+process.on('SIGTERM', stop)
+out.on('error', error => {
+  stop()
+  if (error.code !== 'EPIPE') fail(error.message)
+})
