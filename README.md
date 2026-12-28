@@ -18,7 +18,7 @@ Use a Unicode terminal at least 60 columns wide and 18 rows tall for charts. The
 
 ### 2. Get the project
 
-Sign in with a GitHub account that has access to this repository. [Download the Version 1 ZIP](https://github.com/sushiramenboi/kalshit/archive/refs/tags/v1.0.0.zip), extract it and open a terminal in the folder containing `btc` and `package.json`.
+[Download the Version 1 ZIP](https://github.com/sushiramenboi/kalshit/archive/refs/tags/v1.0.0.zip), extract it and open a terminal in the folder containing `btc` and `package.json`. No GitHub account is required.
 
 If you prefer Git, [clone the repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) and enter its folder.
 
@@ -52,7 +52,6 @@ Press **Ctrl+C** to stop. On macOS and Linux, you can also use `./btc` from a Gi
 - **Command not found** — Reopen the terminal after installing Node.js and check `node --version`.
 - **Cannot find module** — Run the command in the extracted or cloned project folder. Keep `btc`, `package.json` and `src/` together.
 - **No chart or missing symbols** — Enlarge the window and use a font with Braille characters. Run `node btc --stream -n 5` to check the feed in plain text.
-- **Repository not found** — Check that the same GitHub account can open the repository in a browser. The ZIP link also requires repository access.
 
 </details>
 
